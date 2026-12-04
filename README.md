@@ -27,13 +27,7 @@ the constraints work there.
 
 ## Installation
 
-The packages are not on Packagist yet, so register the GitHub repositories first (the generator's only for the
-bridge, a development dependency):
-
 ```sh
-composer config repositories.msstc4php-dto-generator vcs https://github.com/msstc4php/dto-generator
-composer config repositories.msstc4symfony-dto-generator-bridge vcs https://github.com/msstc4symfony/dto-generator-bridge
-composer config repositories.msstc4symfony-dto-generator-bridge-runtime vcs https://github.com/msstc4symfony/dto-generator-bridge-runtime
 composer require msstc4symfony/dto-generator-bridge-runtime
 composer require --dev msstc4symfony/dto-generator-bridge
 ```
