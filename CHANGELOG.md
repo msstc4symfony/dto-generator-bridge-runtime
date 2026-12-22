@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-22
+
+### Fixed
+
+- With symfony/serializer 7.4.26, 8.1.14, 8.2.1 and later, which write the type key of every discriminator map that
+  lists the class, `AdditionalPropertiesNormalizer` declared the innermost key only: an outer key (Cat's `tag`
+  through `Tagged`) was read into the map and written over the discriminator. Every key Symfony writes is declared
+  now, so it stays out of the map, and a map entry with its name throws `UnexpectedValueException`. Older releases
+  write the innermost key only and keep the former behaviour.
+
 ## [1.4.0] - 2026-10-28
 
 ### Added
@@ -49,7 +59,8 @@ All notable changes to this project are documented in this file. The format foll
 - `DtoGeneratorRuntimeBundle`, which registers the normalizer in the application's serializer, and `Normalizers`,
   the registration it shares with the bridge's bundle.
 
-[Unreleased]: https://github.com/msstc4symfony/dto-generator-bridge-runtime/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/msstc4symfony/dto-generator-bridge-runtime/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/msstc4symfony/dto-generator-bridge-runtime/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/msstc4symfony/dto-generator-bridge-runtime/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/msstc4symfony/dto-generator-bridge-runtime/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/msstc4symfony/dto-generator-bridge-runtime/compare/v1.1.0...v1.2.0

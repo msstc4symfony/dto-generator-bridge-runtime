@@ -7,7 +7,8 @@ namespace Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture;
 use Msstc4Symfony\DtoGeneratorBridge\Runtime\AdditionalProperties;
 
 /**
- * Symfony writes the discriminator of Primary, reached through Secondary, not that of Another.
+ * A Serializer without getDiscriminatorTypes() writes the discriminator of Primary, reached through Secondary, not
+ * that of Another.
  */
 final class Pair implements Secondary, Another
 {

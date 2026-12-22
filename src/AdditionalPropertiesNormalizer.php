@@ -11,6 +11,7 @@ use Symfony\Component\Serializer\Mapping\ClassDiscriminatorMapping;
 use Symfony\Component\Serializer\Mapping\Factory\ClassMetadataFactoryInterface;
 use Symfony\Component\Serializer\NameConverter\MetadataAwareNameConverter;
 use Symfony\Component\Serializer\NameConverter\NameConverterInterface;
+use Symfony\Component\Serializer\Normalizer\AbstractObjectNormalizer;
 use Symfony\Component\Serializer\Normalizer\DenormalizerInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 use Symfony\Component\Serializer\SerializerAwareInterface;
@@ -42,6 +43,9 @@ final class AdditionalPropertiesNormalizer implements NormalizerInterface, Denor
     /** @var array<string, ClassDiscriminatorMapping|null> per class or interface */
     private array $mappings = [];
 
+    /** whether the installed Serializer writes the type of every discriminator map a class takes part in */
+    private bool $writesEveryDiscriminator;
+
     /**
      * @param NormalizerInterface $objects the object normalizer, usually ObjectNormalizer; it must denormalize too
      * @param ClassMetadataFactoryInterface $metadata the factory the wrapped normalizer reads
@@ -60,6 +64,9 @@ final class AdditionalPropertiesNormalizer implements NormalizerInterface, Denor
         $this->objects = $objects;
         $this->metadata = $metadata;
         $this->names = $names ?? new MetadataAwareNameConverter($metadata);
+        // Serializer 7.4.26, 8.1.14 and 8.2.1 added AbstractObjectNormalizer::getDiscriminatorTypes(): before, only
+        // the innermost map was written.
+        $this->writesEveryDiscriminator = (new ReflectionClass(AbstractObjectNormalizer::class))->hasMethod('getDiscriminatorTypes');
     }
 
     /**
@@ -132,7 +139,10 @@ final class AdditionalPropertiesNormalizer implements NormalizerInterface, Denor
         $layout = $target === null ? null : $this->layout($target[0], $format);
         if ($target !== null && $layout instanceof ClassLayout && is_array($data)) {
             // Read through another discriminated base than the one Symfony writes, its keys select the variant too.
-            $undeclared = array_diff_key($data, $layout->declared(), array_flip($target[1]));
+            // Only a Serializer without AbstractObjectNormalizer::getDiscriminatorTypes() leaves such a base out of the
+            // declared keys; Infection runs on the newest, where a mutant here is equivalent: @infection-ignore-all
+            $readKeys = array_flip($target[1]);
+            $undeclared = array_diff_key($data, $layout->declared(), $readKeys);
             $data = array_diff_key($data, $undeclared);
             if ($undeclared !== []) {
                 $data[$layout->key()] = $undeclared;
@@ -228,7 +238,7 @@ final class AdditionalPropertiesNormalizer implements NormalizerInterface, Denor
 
     /**
      * The keys a class declares are its serialized attributes other than the map, named as the wrapped normalizer
-     * names them, and the type property of the discriminator Symfony writes for it. Names are read once per class and
+     * names them, and the type properties of the discriminators Symfony writes for it. Names are read once per class and
      * format, so a name converter must not name by context.
      *
      * @param class-string $class
@@ -248,8 +258,7 @@ final class AdditionalPropertiesNormalizer implements NormalizerInterface, Denor
             }
         }
 
-        $mapping = $this->mappedBy($class);
-        if ($mapping instanceof ClassDiscriminatorMapping) {
+        foreach ($this->writtenFor($class) as $mapping) {
             foreach ($this->typeKeysOf($mapping, $class, $format) as $key) {
                 $declared[$key] = true;
             }
@@ -259,9 +268,39 @@ final class AdditionalPropertiesNormalizer implements NormalizerInterface, Denor
     }
 
     /**
-     * The discriminator Symfony writes for an object of the class: its own, else its parent's (recursively), else its
-     * interfaces', each with its own parents (ClassDiscriminatorFromClassMetadata::getMappingForMappedObject()). A
-     * subclass's metadata does not repeat the mapping of its base.
+     * The discriminators Symfony writes for an object of the class: the innermost one, and with
+     * AbstractObjectNormalizer::getDiscriminatorTypes() also every map of an interface or parent that maps the class.
+     *
+     * @param class-string $class
+     *
+     * @return array<string, ClassDiscriminatorMapping> by type property, as Symfony writes each once
+     */
+    private function writtenFor(string $class): array
+    {
+        $innermost = $this->mappedBy($class);
+        if (!$innermost instanceof ClassDiscriminatorMapping) {
+            return [];
+        }
+
+        $written = [$innermost->getTypeProperty() => $innermost];
+        if (!$this->writesEveryDiscriminator) {
+            return $written;
+        }
+
+        foreach (class_implements($class) + class_parents($class) as $outer) {
+            $mapping = $this->mapping($outer);
+            if ($mapping instanceof ClassDiscriminatorMapping && $mapping->getMappedObjectType($class) !== null) {
+                $written[$mapping->getTypeProperty()] = $mapping;
+            }
+        }
+
+        return $written;
+    }
+
+    /**
+     * The innermost discriminator of the class: its own, else its parent's (recursively), else its interfaces', each
+     * with its own parents (ClassDiscriminatorFromClassMetadata::getMappingForMappedObject()). A subclass's metadata
+     * does not repeat the mapping of its base.
      *
      * @param class-string $class
      */

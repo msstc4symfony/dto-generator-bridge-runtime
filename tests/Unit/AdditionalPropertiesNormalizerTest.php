@@ -18,12 +18,14 @@ use Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture\Coloured;
 use Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture\Crate;
 use Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture\Dog;
 use Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture\Fruit;
+use Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture\Hamster;
 use Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture\Note;
 use Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture\Owner;
 use Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture\Pair;
 use Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture\Plain;
 use Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture\Primary;
 use Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture\Shape;
+use Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture\Square;
 use Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture\Tagged;
 use Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture\Tree;
 use Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture\Vehicle;
@@ -141,7 +143,7 @@ final class AdditionalPropertiesNormalizerTest extends TestCase
 
         self::assertInstanceOf(Cat::class, $cat);
         self::assertSame(['mood' => 'calm'], $cat->additionalProperties);
-        self::assertSame(['kind' => 'cat', 'name' => 'tom', 'mood' => 'calm'], $this->serializer->normalize($cat));
+        self::assertSame($this->discriminatorsOfCat() + ['name' => 'tom', 'mood' => 'calm'], $this->serializer->normalize($cat));
         self::assertInstanceOf(Dog::class, $dog);
         self::assertFalse($this->normalizer->supportsDenormalization(['kind' => 'dog'], Animal::class));
         self::assertFalse($this->normalizer->supportsDenormalization(['kind' => 'cow'], Animal::class));
@@ -230,11 +232,12 @@ final class AdditionalPropertiesNormalizerTest extends TestCase
 
     public function testReadsAVariantThroughADiscriminatedInterface(): void
     {
-        $circle = $this->serializer->denormalize(['type' => 'circle', 'radius' => 2, 'colour' => 'red'], Shape::class);
+        $circle = $this->serializer->denormalize(['type' => 'circle', 'radius' => 2, 'shade' => 'red'], Shape::class);
 
         self::assertInstanceOf(Circle::class, $circle);
-        self::assertSame(['colour' => 'red'], $circle->additionalProperties);
-        self::assertSame(['type' => 'circle', 'radius' => 2, 'colour' => 'red'], $this->serializer->normalize($circle));
+        self::assertSame(['shade' => 'red'], $circle->additionalProperties);
+        $discriminators = self::writesEveryDiscriminator() ? ['colour' => 'circle', 'type' => 'circle'] : ['type' => 'circle'];
+        self::assertSame($discriminators + ['radius' => 2, 'shade' => 'red'], $this->serializer->normalize($circle));
         self::assertFalse($this->normalizer->supportsDenormalization(['radius' => 2], Shape::class));
 
         $circle->additionalProperties = ['type' => 'square'];
@@ -278,16 +281,90 @@ final class AdditionalPropertiesNormalizerTest extends TestCase
         $serializer->normalize($note);
     }
 
-    public function testDeclaresOnlyTheDiscriminatorSymfonyWrites(): void
+    public function testTakesTheKeysOfOuterDiscriminatorsSymfonyDoesNotWriteIntoTheMap(): void
     {
+        if (self::writesEveryDiscriminator()) {
+            self::markTestSkipped('This Serializer writes every discriminator.');
+        }
+
         $cat = $this->serializer->denormalize(['kind' => 'cat', 'name' => 'tom', 'tag' => 'striped'], Animal::class);
+        $circle = $this->serializer->denormalize(['type' => 'circle', 'radius' => 2, 'colour' => 'red'], Shape::class);
+        $pair = $this->serializer->denormalize(['p' => 'c', 'a' => 'x'], Primary::class);
 
         self::assertInstanceOf(Cat::class, $cat);
         self::assertSame(['tag' => 'striped'], $cat->additionalProperties);
         self::assertSame(['kind' => 'cat', 'name' => 'tom', 'tag' => 'striped'], $this->serializer->normalize($cat));
+        self::assertInstanceOf(Circle::class, $circle);
+        self::assertSame(['colour' => 'red'], $circle->additionalProperties);
+        self::assertSame(['type' => 'circle', 'radius' => 2, 'colour' => 'red'], $this->serializer->normalize($circle));
+        self::assertInstanceOf(Pair::class, $pair);
+        self::assertSame(['a' => 'x'], $pair->additionalProperties);
+        self::assertSame(['p' => 'c', 'a' => 'x'], $this->serializer->normalize($pair));
     }
 
-    public function testReadsThroughADiscriminatorSymfonyDoesNotWrite(): void
+    public function testDeclaresTheKeysOfOuterDiscriminatorsSymfonyWrites(): void
+    {
+        if (!self::writesEveryDiscriminator()) {
+            self::markTestSkipped('This Serializer writes the innermost discriminator only.');
+        }
+
+        $cat = $this->serializer->denormalize(['kind' => 'cat', 'name' => 'tom', 'tag' => 'striped'], Animal::class);
+        $circle = $this->serializer->denormalize(['type' => 'circle', 'radius' => 2, 'colour' => 'red'], Shape::class);
+        $pair = $this->serializer->denormalize(['p' => 'c', 'a' => 'x'], Primary::class);
+
+        self::assertInstanceOf(Cat::class, $cat);
+        self::assertSame([], $cat->additionalProperties);
+        self::assertSame(['tag' => 'cat', 'kind' => 'cat', 'name' => 'tom'], $this->serializer->normalize($cat));
+        self::assertInstanceOf(Circle::class, $circle);
+        self::assertSame([], $circle->additionalProperties);
+        self::assertSame(['colour' => 'circle', 'type' => 'circle', 'radius' => 2], $this->serializer->normalize($circle));
+        self::assertInstanceOf(Pair::class, $pair);
+        self::assertSame([], $pair->additionalProperties);
+        self::assertSame(['a' => 'c', 'p' => 'c'], $this->serializer->normalize($pair));
+    }
+
+    public function testRejectsAMapEntryNamedLikeAnOuterDiscriminatorSymfonyWrites(): void
+    {
+        if (!self::writesEveryDiscriminator()) {
+            self::markTestSkipped('This Serializer writes the innermost discriminator only.');
+        }
+
+        $cat = new Cat();
+        $cat->additionalProperties = ['tag' => 'striped'];
+
+        $this->expectException(UnexpectedValueException::class);
+        $this->expectExceptionMessage('"tag"');
+        $this->serializer->normalize($cat);
+    }
+
+    public function testDeclaresTheDiscriminatorOfABaseThatDoesNotListTheClass(): void
+    {
+        $hamster = new Hamster();
+        $hamster->name = 'ham';
+        $hamster->additionalProperties = ['mood' => 'calm'];
+
+        self::assertSame(['kind' => null, 'name' => 'ham', 'mood' => 'calm'], $this->serializer->normalize($hamster));
+
+        $hamster->additionalProperties = ['kind' => 'cat'];
+        $this->expectException(UnexpectedValueException::class);
+        $this->expectExceptionMessage('"kind"');
+        $this->serializer->normalize($hamster);
+    }
+
+    public function testDeclaresTheDiscriminatorOfTheFirstInterface(): void
+    {
+        $square = new Square();
+        $square->additionalProperties = ['colour' => 'red'];
+
+        self::assertSame(['type' => null, 'side' => 0, 'colour' => 'red'], $this->serializer->normalize($square));
+
+        $square->additionalProperties = ['type' => 'circle'];
+        $this->expectException(UnexpectedValueException::class);
+        $this->expectExceptionMessage('"type"');
+        $this->serializer->normalize($square);
+    }
+
+    public function testReadsThroughAnOuterDiscriminator(): void
     {
         $circle = $this->serializer->denormalize(['colour' => 'circle', 'radius' => 2, 'type' => 'circle'], Coloured::class);
         $cat = $this->serializer->denormalize(['tag' => 'cat', 'name' => 'tom'], Tagged::class);
@@ -296,16 +373,17 @@ final class AdditionalPropertiesNormalizerTest extends TestCase
         self::assertSame([], $circle->additionalProperties);
         self::assertInstanceOf(Cat::class, $cat);
         self::assertSame([], $cat->additionalProperties);
-        self::assertSame(['kind' => 'cat', 'name' => 'tom'], $this->serializer->normalize($cat));
+        self::assertSame($this->discriminatorsOfCat() + ['name' => 'tom'], $this->serializer->normalize($cat));
     }
 
     public function testFollowsTheParentsOfEachInterfaceAsSymfonyDoes(): void
     {
-        $pair = $this->serializer->denormalize(['p' => 'c', 'a' => 'x'], Primary::class);
+        $pair = $this->serializer->denormalize(['p' => 'c', 'q' => 'x'], Primary::class);
 
         self::assertInstanceOf(Pair::class, $pair);
-        self::assertSame(['a' => 'x'], $pair->additionalProperties);
-        self::assertSame(['p' => 'c', 'a' => 'x'], $this->serializer->normalize($pair));
+        self::assertSame(['q' => 'x'], $pair->additionalProperties);
+        $discriminators = self::writesEveryDiscriminator() ? ['a' => 'c', 'p' => 'c'] : ['p' => 'c'];
+        self::assertSame($discriminators + ['q' => 'x'], $this->serializer->normalize($pair));
     }
 
     public function testNamesTheDiscriminatorThroughTheConverter(): void
@@ -431,5 +509,21 @@ final class AdditionalPropertiesNormalizerTest extends TestCase
         $plain->additionalProperties = $additionalProperties;
 
         return $plain;
+    }
+
+    /**
+     * Serializer 7.4.26, 8.1.14, 8.2.1 and later write the type of every discriminator map a class takes part in.
+     */
+    private static function writesEveryDiscriminator(): bool
+    {
+        return (new ReflectionClass(AbstractObjectNormalizer::class))->hasMethod('getDiscriminatorTypes');
+    }
+
+    /**
+     * @return array<string, 'cat'>
+     */
+    private function discriminatorsOfCat(): array
+    {
+        return self::writesEveryDiscriminator() ? ['tag' => 'cat', 'kind' => 'cat'] : ['kind' => 'cat'];
     }
 }

@@ -7,7 +7,7 @@ namespace Msstc4Symfony\DtoGeneratorBridge\Runtime\Test\Fixture;
 use Symfony\Component\Serializer\Attribute as Serializer;
 
 /**
- * Declared after Shape on Circle, so Symfony writes Shape's discriminator, not this one.
+ * Declared after Shape on Circle: a Serializer without getDiscriminatorTypes() writes Shape's discriminator only.
  */
 #[Serializer\DiscriminatorMap(typeProperty: 'colour', mapping: ['circle' => Circle::class])]
 interface Coloured

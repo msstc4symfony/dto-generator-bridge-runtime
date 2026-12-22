@@ -94,8 +94,10 @@ reads into `name: "Rex"` and `additionalProperties: {"colour": "brown", "age": 3
   base class or interface; everything else goes into the map. A map entry named like a declared key throws
   `Symfony\Component\Serializer\Exception\UnexpectedValueException` on normalizing. Names are read once per class
   and format, so a name converter that names by context (such as by groups) is not supported. Of several discriminated
-  ancestors only the one Symfony writes counts: the class's own, else its parent's, else its interfaces' (each with
-  its parents). Reading through another discriminated base keeps its key out of the map, but it is not written back. The
+  ancestors the ones Symfony writes count: with a Serializer that has `AbstractObjectNormalizer::getDiscriminatorTypes()`
+  (7.4.26, 8.1.14, 8.2.1 and later) the type key of every map that lists the class, plus the innermost one; with older
+  releases the innermost one only: the class's own, else its parent's, else its interfaces' (each with its parents).
+  Reading through another discriminated base keeps its key out of the map, but it is not written back. The
   type key is found as recent Serializer releases find it: by its converted name, then by the type property itself,
   then by the default type (7.3). Releases that read the type property only (5.4, 7.0 to 8.0 and some patches of 7.4
   and 8.1) do not support a name converter that renames the type property together with a default type.
