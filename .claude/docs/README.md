@@ -79,3 +79,23 @@
 - Rector (deadCode) вырезает из фикстур «неиспользуемые» параметры, конструкторы и приватные фабрики —
   `tests/Fixture/Collection` в `withSkip`. php-cs-fixer удаляет `@var mixed`/`@param mixed` — в фикстурах писать
   конкретный PHPDoc (`list<mixed>`), а параметры использовать (иначе phpstan-symfony: unused parameter).
+
+## Дискриминаторы и Serializer 7.4.26 / 8.1.14 / 8.2.1 (1.4.1, 2026-12-22 UTC)
+
+- В этих патчах (и далее) появился приватный `AbstractObjectNormalizer::getDiscriminatorTypes()`: Symfony пишет type-ключ
+  **каждой** карты интерфейса/родителя, которая перечисляет класс (`getMappedObjectType($class) !== null`), плюс самой
+  внутренней (её значение может быть `null`) — и ставит их первыми. 5.4, 6.4 (вплоть до 6.4.53), 7.4.≤25, 8.0, 8.1.≤13,
+  8.2.0 пишут только внутреннюю. Версию нормалайзер определяет `ReflectionClass::hasMethod('getDiscriminatorTypes')`
+  (видит и private); `writtenFor()` повторяет набор Symfony.
+- Тесты версионные: пары тестов с `markTestSkipped` по `writesEveryDiscriminator()`; Hamster/Square — одинаковы везде.
+  Старый путь проверять вручную: копия, `composer remove --dev --no-update roave/security-advisories deptrac/deptrac
+  infection/infection`, `composer require --no-update symfony/serializer:7.4.25 …` (framework-bundle/property-*/validator
+  той же ветки), `composer update --no-security-blocking` — иначе резолвер не уходит со свежих версий.
+- Infection идёт на новейшем Serializer: ветка, нужная только старому (`array_flip` ключей читаемой базы в
+  `denormalize()`), там эквивалентна — вынесена в отдельный statement с `@infection-ignore-all` (`infection.json5`
+  стандарт требует побайтно, исключения в конфиг не положить).
+- `phpstan -c phpstan-symfony.neon` на локе с Symfony 8.2 даёт 5 ошибок (`NameConverterInterface::normalize()` с
+  1 обязательным параметром, `$context` без типа в анонимном конвертере теста) — есть и до 1.4.1; CI-задание
+  «Runtime checks» зелёное.
+- Не сделано (ревью CR-010): вынести разбор дискриминаторов (`mapping`/`mappedBy`/`writtenFor`/`typeKeysOf`) в
+  `@internal` класс — файл ~340 строк.
